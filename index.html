@@ -1106,7 +1106,7 @@ async function initCloud() {
     console.warn('Sync nicht verfügbar', e);
     if (cloud.backend) cloud.status = 'error';
   } finally {
-    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed(); } catch (e) { console.warn(e); }
+    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed(); runGoalSeed(); } catch (e) { console.warn(e); }
     cloud.ready = true;
     safeRender();
   }
@@ -1142,7 +1142,7 @@ function initFirebase() {
     try { await live.ready; await pull(); } catch (e) { console.warn('Laden fehlgeschlagen', e); cloud.status = 'error'; }
     live.waiting = false;
     try { startSocial(fs, user.uid); } catch (e) { console.warn('Freunde/Projekte nicht verfügbar', e); }
-    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed(); } catch (e) { console.warn(e); }
+    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed(); runGoalSeed(); } catch (e) { console.warn(e); }
     finally {
       cloud.ready = true;
       if (S.meta.onboarded && ui.view === 'onboarding') ui.view = 'habits';
@@ -1519,7 +1519,7 @@ function toast(msg) {
 // ---------- shared view pieces ----------
 function header({ left = 'menu', title, sub = '', right = '' }) {
   const l = left === 'menu'
-    ? `<button class="ib menu" data-a="openDrawer" aria-label="${T('Menü öffnen', 'Open menu')}${socialUnread() ? T(' – Neues', ' – something new') : ''}">${icon('menu')}${socialUnread() ? '<i class="mdot" aria-hidden="true"></i>' : ''}</button>`
+    ? `<button class="ib menu" data-a="openDrawer" aria-label="${T('Menü öffnen', 'Open menu')}">${icon('menu')}</button>`
     : left === 'back'
       ? `<button class="ib" data-a="back" aria-label="${T('Zurück', 'Back')}">${icon('chevron-left')}</button>`
       : left === 'close'
@@ -2214,12 +2214,13 @@ function goalImportHtml() {
     <button class="btn primary block" data-a="importGoals">${T('Ziele übernehmen', 'Apply goals')}</button></section>`;
 }
 function viewGoals() {
-  const g = S.meta.goals, p = goalPeriod();
+  const g = S.meta.goals;
   let body;
   if (!g) body = goalImportHtml();
   else {
-    const left = dnum(p.end) - dnum(todayK());
-    const items = p.items.map(i => {
+    const cards = [...g.periods].sort((x, y) => x.end.localeCompare(y.end)).map(q => {
+      const left = dnum(q.end) - dnum(todayK());
+      const items = q.items.map(i => {
       if (i.key && i.target) {
         const v = g.values[i.key] || 0, pct = Math.min(100, Math.round(v / i.target * 100));
         return `<div class="goal"><div class="gtx">${esc(i.text)}</div><div class="gnum"><input class="goalin" inputmode="numeric" data-goal="${esc(i.key)}" value="${v || ''}" placeholder="0" aria-label="${T('Aktueller Stand', 'Current value')}: ${esc(i.text)}"><span>/ ${i.target.toLocaleString('de-DE')} ${esc(i.unit)} · ${pct}%</span></div><div class="gbar"><i style="width:${pct}%"></i></div></div>`;
@@ -2227,9 +2228,11 @@ function viewGoals() {
       const on = !!g.done[i.id];
       return `<button class="goal gchk" data-a="toggleGoal" data-id="${esc(i.id)}" aria-pressed="${on}"><span class="gbox">${on ? icon('check', 14, 3) : ''}</span><span class="gtx">${esc(i.text)}</span></button>`;
     }).join('');
-    body = `<section class="card stack" style="gap:14px"><div><span class="label">${T('Bis', 'Until')} ${goalDate(p.end)}</span><p class="hint" style="margin:2px 0 0">${left >= 0 ? T(`Noch ${left} Tage`, `${left} days left`) : T('Abgelaufen', 'Ended')}</p></div>${items}</section>
+      return `<section class="card stack" style="gap:14px"><div><span class="label">${T('Bis', 'Until')} ${goalDate(q.end)}</span><p class="hint" style="margin:2px 0 0">${left >= 0 ? T(`Noch ${left} Tage`, `${left} days left`) : T('Abgelaufen', 'Ended')}</p></div>${items}</section>`;
+    }).join('');
+    body = `${cards}
       <section class="card"><span class="label">${T('Das ganze Jahr', 'All year')}</span><ul class="gyear">${g.always.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>
-      ${ui.goalReplace ? goalImportHtml() : `<button class="linkbtn" data-a="showGoalImport">${T('Neuen Ziel-Code einfügen', 'Paste a new goal code')}</button>`}`;
+      ${ui.goalReplace ? goalImportHtml() : `<button class="linkbtn" data-a="showGoalImport">${T('Zahlen einfügen (Ziel-Code)', 'Paste a goal code')}</button>`}`;
   }
   return header({ title: T('Ziele', 'Goals') }) + `<main class="stack">${body}</main>`;
 }
@@ -2540,7 +2543,6 @@ function drawerHtml() {
     <button class="prof" data-a="nav" data-v="profile" ${cur('profile')}>${myAvatar(52)}<div style="min-width:0"><b>${esc(nm)}</b><span>${T('Profil & Freunde', 'Profile & friends')}</span></div>${icon('chevron-right', 18)}</button>
     <button class="nav" data-a="nav" data-v="habits" ${cur('habits')}>${icon('list-checks', 22)}${T('Gewohnheiten', 'Habits')}</button>
     <button class="nav" data-a="nav" data-v="goals" ${cur('goals')}>${icon('trophy', 22)}${T('Ziele', 'Goals')}</button>
-    <button class="nav" data-a="nav" data-v="projects" ${cur('projects') || (v === 'project' ? 'aria-current="page"' : '')}>${icon('users', 22)}${T('Projekte', 'Projects')}${socialUnread() ? `<span class="badge num" aria-label="${T('Ungelesene Nachrichten', 'Unread messages')}">${socialUnread() > 99 ? '99+' : socialUnread()}</span>` : ''}</button>
     <button class="nav" data-a="nav" data-v="stats" ${cur('stats')}>${icon('chart-column', 22)}${T('Statistiken', 'Statistics')}</button>
     <div class="foot"><hr><button class="nav" data-a="nav" data-v="settings" ${cur('settings')}>${icon('settings', 22)}${T('Einstellungen', 'Settings')}</button></div>
   </nav>`;
@@ -3549,6 +3551,31 @@ function runPlainSeed() {
   S.meta.seeds.plain1 = '1';
   touchMeta(); commit();
 }
+// Cem's goals. The repo is public: no money amounts, grades or calories here (those come with the private goal code)
+const BASE_GOALS = {
+  periods: [
+    { end: '2027-04-01', items: [
+      { id: 'a1', text: 'Ich trainiere 6-mal pro Woche im Gym.' },
+      { id: 'a2', text: 'Ich ziehe einen konsequenten Lean-Bulk durch.' },
+      { id: 'a3', text: 'Ich erreiche mein Umsatzziel mit Nutriwerk.' },
+      { id: 'a4', text: 'Ich habe 10.000 Podcast-Follower.', key: 'follower', target: 10000 }] },
+    { end: '2027-07-18', items: [
+      { id: 'b1', text: 'Ich erreiche mein nächstes Umsatzziel.' },
+      { id: 'b2', text: 'Ich habe 30.000 Podcast-Follower.', key: 'follower', target: 30000 },
+      { id: 'b3', text: 'Ich beende das Schulhalbjahr mit meinem Zielschnitt.' }] },
+    { end: '2028-01-01', items: [
+      { id: 'c1', text: 'Ich erreiche mein großes Umsatzziel.' },
+      { id: 'c2', text: 'Ich habe 100.000 Podcast-Follower.', key: 'follower', target: 100000 },
+      { id: 'c3', text: 'Ich schließe das erste Halbjahr der Q1 mit meinem Zielschnitt ab.' }] }],
+  always: ['Ich gewinne jeden Kampf.', 'Ich schlafe von 21:30 bis 5:30 Uhr, am Wochenende höchstens bis 6:30.', 'Ich lade 2 Podcast-Folgen pro Woche plus Clips hoch.', 'Ich dehne mich samstags 30–60 Minuten, sonntags 1 Stunde und 2-mal unter der Woche 15 Minuten nach dem Training.', 'Ich übe Mo–Sa 15 Minuten Gitarre und habe sonntags Unterricht.']
+};
+function runGoalSeed() {
+  if (!S.meta.onboarded || !schoolOn() || window.__NO_SEEDS || cloud.status === 'error' || S.meta.goals) return;
+  const goals = normGoals(BASE_GOALS);
+  if (!goals) return;
+  S.meta.goals = goals;
+  touchMeta(); commit();
+}
 function monthTableHtml() {
   const t = todayK(), [ty, tm] = ymd(t), first = new Date(Date.UTC(ty, tm - 1 + (ui.tableOff || 0), 1));
   const y = first.getUTCFullYear(), m = first.getUTCMonth() + 1;
@@ -4109,7 +4136,7 @@ const actions = {
     S.meta.onboarded = true;
     if (!S.meta.attrs.length) S.meta.attrs = DEFAULT_ATTRS_L().map(([n, c]) => ({ id: 'a' + uid(), name: n, color: c }));
     touchMeta(); ui.view = 'habits'; ui.stack = [];
-    commit(); runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed();
+    commit(); runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed(); runGoalSeed();
   },
 
   newHabit: () => {
