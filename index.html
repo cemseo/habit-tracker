@@ -401,6 +401,12 @@ table.gt .gsum { font-weight: 700; padding: 0 8px; }
 table.gt .gsum.hit { color: var(--good); }
 .gcell { width: 30px; height: 36px; margin: 2px 1px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; padding: 0; }
 .gcell.td { border-color: var(--muted); }
+table.mt th[scope="row"] { width: 124px; min-width: 124px; max-width: 124px; white-space: normal; padding: 0; }
+table.mt th[scope="row"] button { width: 100%; min-height: 48px; padding: 4px 6px 4px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; text-align: left; border-left: 4px solid var(--c); }
+table.mt thead th { padding: 0 2px; line-height: 1.2; min-width: 40px; }
+table.mt .gcell { width: 36px; height: 40px; }
+table.mt .now { background: var(--surface-2); }
+table.mt .msum { font-weight: 700; padding: 0 10px; }
 .gcell.on { background: var(--c); border-color: var(--c); }
 .gcell:disabled { opacity: .3; }
 .goal { display: block; width: 100%; text-align: left; }
@@ -1099,7 +1105,7 @@ async function initCloud() {
     console.warn('Sync nicht verfügbar', e);
     if (cloud.backend) cloud.status = 'error';
   } finally {
-    try { runSeeds(); } catch (e) { console.warn(e); }
+    try { runSeeds(); runTableSeed(); } catch (e) { console.warn(e); }
     cloud.ready = true;
     safeRender();
   }
@@ -1135,7 +1141,7 @@ function initFirebase() {
     try { await live.ready; await pull(); } catch (e) { console.warn('Laden fehlgeschlagen', e); cloud.status = 'error'; }
     live.waiting = false;
     try { startSocial(fs, user.uid); } catch (e) { console.warn('Freunde/Projekte nicht verfügbar', e); }
-    try { runSeeds(); } catch (e) { console.warn(e); }
+    try { runSeeds(); runTableSeed(); } catch (e) { console.warn(e); }
     finally {
       cloud.ready = true;
       if (S.meta.onboarded && ui.view === 'onboarding') ui.view = 'habits';
@@ -1695,6 +1701,7 @@ function viewHabits() {
   }
   ui.sorting = false;
   const right = `<button class="ib solid" data-a="newHabit" aria-label="${T('Neue Gewohnheit', 'New habit')}">${icon('plus', 20, 2.5)}</button>`;
+  if (schoolOn() && list.length) return header({ title: T('Habits', 'Habits'), sub: fmtLong(t), right }) + `<main class="stack">${monthTableHtml()}</main>`;
   let body;
   if (!list.length) {
     body = `<div class="card empty">
@@ -2645,7 +2652,15 @@ function render() {
   const ae = document.activeElement;
   const focusId = ae && ae.id ? ae.id : null;
   const entering = lastView !== ui.view;
+  const oldT = app.querySelector('.mtable');
+  if (oldT) ui.tableScroll = { month: oldT.dataset.month, x: oldT.scrollLeft };
   app.innerHTML = html;
+  const newT = app.querySelector('.mtable');
+  if (newT) {
+    const keep = ui.tableScroll && ui.tableScroll.month === newT.dataset.month;
+    const th = newT.querySelector('thead th.now');
+    newT.scrollLeft = keep ? ui.tableScroll.x : th ? Math.max(0, th.offsetLeft - newT.clientWidth + th.offsetWidth + 4) : 0;
+  }
   const ovKey = ui.confirm ? 'c' : ui.attrEdit ? 'a' : ui.habitMenu ? 'm' : ui.drawer ? 'd' : ui.catEdit ? 'ce' : ui.catList ? 'cl' : ui.todoEdit ? 't' : ui.projSheet ? 'p' + ui.projSheet.kind : ui.planSheet ? 'pl' + ui.planSheet.mode : '';
   if (ovKey && ovKey !== lastOv) app.querySelectorAll('.scrim, .drawer, .sheet, .dialog').forEach(e => e.classList.add('anim'));
   if (ovKey !== lastOv) ovChangedAt = Date.now();
@@ -3511,16 +3526,51 @@ function sleepHabit() {
 // one-time setup for Cem: exactly the habits that serve his goals. Other build habits are archived
 // (history stays, Settings brings them back); quit habits are left alone.
 const GOAL_HABITS = [
-  ['Gym', '6× pro Woche', 'dumbbell', '#22C55E', 6, /gym|fitness|kraft|^training$/i],
-  ['Kampfsport', 'Dranbleiben, viel kämpfen', 'swords', '#EF4444', 6, /kampf|kickbox|mma/i],
+  ['Im Gym gewesen', '6× pro Woche', 'dumbbell', '#22C55E', 6, /gym|fitness|kraft|^training$/i],
+  ['Beim Kampfsport gewesen', 'Dranbleiben, viel kämpfen', 'swords', '#EF4444', 6, /kampf|kickbox|mma/i],
   ['Kalorien getroffen', 'Lean-Bulk', 'utensils', '#F97316', 0, /kcal|kalorien|ernähr/i],
-  ['Schlaf 21:30–5:30', 'Wochenende höchstens bis 6:30', 'bed', '#6366F1', 0, /schlaf|sleep/i],
-  ['Dehnen', 'Sa 30–60 Min, So 1 Std, 2× unter der Woche', 'stretch-horizontal', '#06B6D4', 4, /dehn|stretch/i],
+  ['Schlaf 21:30–5:30 eingehalten', 'Wochenende höchstens bis 6:30', 'bed', '#6366F1', 0, /schlaf|sleep/i],
+  ['Gedehnt', 'Sa 30–60 Min, So 1 Std, 2× unter der Woche', 'stretch-horizontal', '#06B6D4', 4, /dehn|stretch/i],
   ['Am Business gearbeitet', 'Nutriwerk voranbringen', 'briefcase', '#EAB308', 6, /business|nutriwerk/i],
-  ['Podcast-Folge', '2 Folgen pro Woche plus Clips', 'mic', '#EC4899', 2, /podcast/i],
+  ['Podcast-Folge gemacht', '2 Folgen pro Woche plus Clips', 'mic', '#EC4899', 2, /podcast/i],
   ['Für die Schule gelernt', 'Für den Schnitt', 'graduation-cap', '#38BDF8', 5, /schule|gelernt|lernen/i],
-  ['Gitarre', 'Mo–Sa 15 Min, So Unterricht', 'guitar', '#A855F7', 0, /gitarre|guitar/i],
+  ['Gitarre geübt', 'Mo–Sa 15 Min, So Unterricht', 'guitar', '#A855F7', 0, /gitarre|guitar/i],
 ];
+const DONE_NAMES = { 'Gym': 'Im Gym gewesen', 'Kampfsport': 'Beim Kampfsport gewesen', 'Schlaf 21:30–5:30': 'Schlaf 21:30–5:30 eingehalten', 'Dehnen': 'Gedehnt', 'Podcast-Folge': 'Podcast-Folge gemacht', 'Gitarre': 'Gitarre geübt' };
+const notName = n => (/^(kein|nicht|ohne)\b/i.test(n) ? n : 'Kein ' + n).slice(0, 60);
+// one-time switch to the month table: names say what a tap confirms; "quit" habits become "Kein …" habits
+// (the old one is archived, because its log meant the opposite: slips)
+function runTableSeed() {
+  if (!S.meta.onboarded || !schoolOn() || window.__NO_SEEDS || cloud.status === 'error') return;
+  S.meta.seeds = S.meta.seeds || {};
+  if (S.meta.seeds.table1) return;
+  const t = todayK();
+  for (const h of habitList()) {
+    if (h.type === 'quit') {
+      const id = 'h' + uid();
+      S.habits[id] = normHabit({ _t: Date.now(), id, name: notName(h.name), desc: 'Antippen = nicht gemacht', icon: h.icon, color: h.color, type: 'build', start: t, createdAt: t }, id);
+      S.meta.habitIds.push(id);
+      h.archived = true; touchHabit(h.id); touchHabit(id);
+    } else if (DONE_NAMES[h.name]) { h.name = DONE_NAMES[h.name]; touchHabit(h.id); }
+  }
+  S.meta.seeds.table1 = '1';
+  touchMeta(); commit();
+}
+function monthTableHtml() {
+  const t = todayK(), [ty, tm] = ymd(t), first = new Date(Date.UTC(ty, tm - 1 + (ui.tableOff || 0), 1));
+  const y = first.getUTCFullYear(), m = first.getUTCMonth() + 1;
+  const days = Array.from({ length: daysInMonth(y, m) }, (_, i) => `${y}-${pad(m)}-${pad(i + 1)}`);
+  const month = first.toLocaleDateString(LANG === 'de' ? 'de-DE' : 'en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const rows = habitList().map(h => `<tr style="${cvars(h.color)}"><th scope="row"><button data-a="openHabit" data-id="${h.id}">${esc(h.name)}</button></th>${days.map(k => `<td class="${k === t ? 'now' : ''}"><button class="gcell${h.log[k] ? ' on' : ''}${k === t ? ' td' : ''}" data-a="toggleDay" data-id="${h.id}" data-k="${k}" ${k > t ? 'disabled' : ''} aria-pressed="${!!h.log[k]}" aria-label="${esc(h.name)}, ${fmtShort(k)}">${h.log[k] ? icon('check', 18, 3) : ''}</button></td>`).join('')}<td class="msum">${days.filter(k => h.log[k]).length}</td></tr>`).join('');
+  return `<div class="card datenav">
+      <button class="ib ghost" data-a="habitMonth" data-v="-1" aria-label="${T('Vorheriger Monat', 'Previous month')}">${icon('chevron-left')}</button>
+      <div class="mid"><b>${month}</b>${ui.tableOff ? `<button class="linkbtn" data-a="habitMonth" data-v="0">${T('Zu heute', 'Today')}</button>` : ''}</div>
+      <button class="ib ghost" data-a="habitMonth" data-v="1" aria-label="${T('Nächster Monat', 'Next month')}">${icon('chevron-right')}</button>
+    </div>
+    <div class="tablewrap mtable" data-month="${y}-${pad(m)}"><table class="st mt">
+      <thead><tr><th scope="col">${T('Habit', 'Habit')}</th>${days.map(k => `<th scope="col" class="${k === t ? 'now' : ''}">${WD[wday(k)]}<br>${ymd(k)[2]}</th>`).join('')}<th scope="col">Σ</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
+}
 function runSeeds() {
   if (!S.meta.onboarded || !schoolOn() || window.__NO_SEEDS) return; // __NO_SEEDS: tests only
   if (cloud.status === 'error') return; // without the remote habits this would create duplicates
@@ -4039,6 +4089,7 @@ const actions = {
     ui.attrEdit = null; ui.drawer = false; ui.habitMenu = null; ui.todoEdit = null; ui.catList = false; ui.catEdit = null; ui.projSheet = null; ui.planSheet = null; render();
   },
   nav: el => setTop(el.dataset.v),
+  habitMonth: el => { const v = Number(el.dataset.v); ui.tableOff = v ? (ui.tableOff || 0) + v : 0; render(); },
   goalWeek: el => { ui.goalWeek = Math.min(0, (ui.goalWeek || 0) + Number(el.dataset.v)); render(); },
   showGoalImport: () => { ui.goalReplace = true; render(); },
   toggleGoal: el => { const d = S.meta.goals.done, id = el.dataset.id; if (d[id]) delete d[id]; else d[id] = 1; touchMeta(); commit(); },
@@ -4055,7 +4106,7 @@ const actions = {
     S.meta.onboarded = true;
     if (!S.meta.attrs.length) S.meta.attrs = DEFAULT_ATTRS_L().map(([n, c]) => ({ id: 'a' + uid(), name: n, color: c }));
     touchMeta(); ui.view = 'habits'; ui.stack = [];
-    commit(); runSeeds();
+    commit(); runSeeds(); runTableSeed();
   },
 
   newHabit: () => {
@@ -4093,6 +4144,7 @@ const actions = {
     const t = todayK();
     let start = isKey(e.start) ? e.start : t;
     if (start > t) start = t;
+    if (!e.id && e.type === 'quit' && schoolOn()) { e.type = 'build'; return actions.saveHabit(Object.assign(e, { name: notName(name) })); }
     if (e.id) {
       const h = S.habits[e.id]; if (!h) return;
       Object.assign(h, { name, desc: e.desc.trim(), icon: e.icon, color: e.color });
