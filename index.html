@@ -1106,7 +1106,7 @@ async function initCloud() {
     console.warn('Sync nicht verfügbar', e);
     if (cloud.backend) cloud.status = 'error';
   } finally {
-    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed(); runGoalSeed(); } catch (e) { console.warn(e); }
+    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed(); } catch (e) { console.warn(e); }
     cloud.ready = true;
     safeRender();
   }
@@ -1142,7 +1142,7 @@ function initFirebase() {
     try { await live.ready; await pull(); } catch (e) { console.warn('Laden fehlgeschlagen', e); cloud.status = 'error'; }
     live.waiting = false;
     try { startSocial(fs, user.uid); } catch (e) { console.warn('Freunde/Projekte nicht verfügbar', e); }
-    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed(); runGoalSeed(); } catch (e) { console.warn(e); }
+    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed(); } catch (e) { console.warn(e); }
     finally {
       cloud.ready = true;
       if (S.meta.onboarded && ui.view === 'onboarding') ui.view = 'habits';
@@ -2216,7 +2216,8 @@ function goalImportHtml() {
 function viewGoals() {
   const g = S.meta.goals;
   let body;
-  if (!g) body = goalImportHtml();
+  if (schoolOn() && !ui.goalsOpen) body = goalLockHtml();
+  else if (!g) body = goalImportHtml();
   else {
     const cards = [...g.periods].sort((x, y) => x.end.localeCompare(y.end)).map(q => {
       const left = dnum(q.end) - dnum(todayK());
@@ -2232,7 +2233,7 @@ function viewGoals() {
     }).join('');
     body = `${cards}
       <section class="card"><span class="label">${T('Das ganze Jahr', 'All year')}</span><ul class="gyear">${g.always.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>
-      ${ui.goalReplace ? goalImportHtml() : `<button class="linkbtn" data-a="showGoalImport">${T('Zahlen einfügen (Ziel-Code)', 'Paste a goal code')}</button>`}`;
+      ${schoolOn() ? '' : ui.goalReplace ? goalImportHtml() : `<button class="linkbtn" data-a="showGoalImport">${T('Neuen Ziel-Code einfügen', 'Paste a new goal code')}</button>`}`;
   }
   return header({ title: T('Ziele', 'Goals') }) + `<main class="stack">${body}</main>`;
 }
@@ -2578,6 +2579,7 @@ const segPrev = {};
 function render() {
   pendingRender = false;
   if (ui.view !== 'project' && social.unsub.todos) closeProject();
+  if (ui.view !== 'goals') ui.goalsOpen = false;
   let html;
   const gate = cloud.mode === 'firebase' && cloud.authState !== 'signedIn';
   if (gate) { ui.view = 'auth'; ui.drawer = false; ui.attrEdit = null; ui.confirm = null; }
@@ -3551,30 +3553,19 @@ function runPlainSeed() {
   S.meta.seeds.plain1 = '1';
   touchMeta(); commit();
 }
-// Cem's goals. The repo is public: no money amounts, grades or calories here (those come with the private goal code)
-const BASE_GOALS = {
-  periods: [
-    { end: '2027-04-01', items: [
-      { id: 'a1', text: 'Ich trainiere 6-mal pro Woche im Gym.' },
-      { id: 'a2', text: 'Ich ziehe einen konsequenten Lean-Bulk durch.' },
-      { id: 'a3', text: 'Ich erreiche mein Umsatzziel mit Nutriwerk.' },
-      { id: 'a4', text: 'Ich habe 10.000 Podcast-Follower.', key: 'follower', target: 10000 }] },
-    { end: '2027-07-18', items: [
-      { id: 'b1', text: 'Ich erreiche mein nächstes Umsatzziel.' },
-      { id: 'b2', text: 'Ich habe 30.000 Podcast-Follower.', key: 'follower', target: 30000 },
-      { id: 'b3', text: 'Ich beende das Schulhalbjahr mit meinem Zielschnitt.' }] },
-    { end: '2028-01-01', items: [
-      { id: 'c1', text: 'Ich erreiche mein großes Umsatzziel.' },
-      { id: 'c2', text: 'Ich habe 100.000 Podcast-Follower.', key: 'follower', target: 100000 },
-      { id: 'c3', text: 'Ich schließe das erste Halbjahr der Q1 mit meinem Zielschnitt ab.' }] }],
-  always: ['Ich gewinne jeden Kampf.', 'Ich schlafe von 21:30 bis 5:30 Uhr, am Wochenende höchstens bis 6:30.', 'Ich lade 2 Podcast-Folgen pro Woche plus Clips hoch.', 'Ich dehne mich samstags 30–60 Minuten, sonntags 1 Stunde und 2-mal unter der Woche 15 Minuten nach dem Training.', 'Ich übe Mo–Sa 15 Minuten Gitarre und habe sonntags Unterricht.']
-};
-function runGoalSeed() {
-  if (!S.meta.onboarded || !schoolOn() || window.__NO_SEEDS || cloud.status === 'error' || S.meta.goals) return;
-  const goals = normGoals(BASE_GOALS);
-  if (!goals) return;
-  S.meta.goals = goals;
-  touchMeta(); commit();
+// Cem's goals, encrypted (AES-GCM, key from a 4-digit code): the repo is public
+const GOAL_BOX = {"s":"VWZjiJp43B0DPLbO/OF76Q==","i":"5kyUzGv3R0O8oSmd","d":"kLYFBW0bgWZWWvZniBrthGnvfH2OWeoDDDcq+FzlezMs/biDV1LaO+o1O9F84SE/4GLEmXUc2/lG3Ylg7cBalshS55IqU8F0hjO7HXXZibnng7bRS5gHKtl+SfGsUfxNjfQqTILFQ9s6GqDayKPEVUHI7umACuIFiM8L+gFZ/Jh0e2Crt2GPFBQFDoyHT+V5cWb4kL1mKwLln4xGP3yeQd6uLAqSErrLf4zOR+Tv7PjMPNhooHvEXFSJYgg99udm7FyfH557JQzxdidCMKj9yme5RpUiITbm9YSNNEOh4EvCMkBb1QigM3GGYH34Jiph5Jo4bSYJftQXO65Y3cYL1bYjIGJaR6PF8HKLeT8kxSrKXJarzIpFe6Ai+/cX5MZX1Oa8jm2VQ9fLg0myBJVumVnMN2H0FTboUjX9N/A6SVjHGJnkhznEDgXinaZXzxoZPMQE/S+Lavqz3V7TwZVBl9RMx75ear9unh0wHvhCVLtt+hfw3wcWUNcnJ8s+LMdLHBvPmmngP6rt0nd0IHnEXJCCNcUsZkisAe/wrX6mJGuAy0SElpUnGd5UiFI849Mn+FVHlACxNXqeJijwtEe0Ta9bCdfcq2RvR2yF73OJcFpkvmZOZBP+kgqaqfhEAsJQ2SWv7c8Lf6XAyQyhMpo+pNxi0ZISMpsFacGvluPk1Th3RzrRdKidBZUSCqWu8WOkTwg3Rv86UmQlZfP8r97aLTZKm7k+kFTndeIUPKbweBzayExQYaxvT6Z9ntNfBr0ybcSkxIKouySZVE973NX/vZKHKQ1S2ApaMmwfDo+VfgDS5AvKRcsniksoMsxh8zjYwgAKI1lU9tna1uumnNCvIzV/tkYkhwv7+rskhaEB+kV5Xoi+gKUUYQEd5hu/pMyLEn72+ql4Rw5aOaBFFH4l/6fmpZcjc0hQbqZl1S8/goF9ZLmio1Dq0PUplyJoU2EL/FXQTBpuq6SlJeCVq+ZpKK0Dws3MuHn7ktCvRnfpHliWyafvuPEdFM9DWvn2GZFzmlKIkrV61lvffMXNnF79nmowf2JYnvbRRsh8xLehRRhKZlvl1VLxj47LSlwh0+yZ/HF+BANi9dVOZ2c3J4Fil6D1WaHSmWZNxKEclPxVoErTDdqZFySEb1jxPQ0AXsv0fPy88/pTJCRcJg2Bo8sK/xu2P5JMzhP45thw0PtuamWGMVU9gHJw8snaNp5tt0R9JF3SI9QUR0uK+9LlKcTP0Nvir8HOkEpViR3hVJxgmgPTgnLf/OU7dNLPddpTeSUQK2oLeJ2x3jMsZ2MyN9aIwbfhkW2Uxk7B8/5bnsgqAhZKwJUB/D2znFYKNhaS/ri4gsRo9HwB4colB+fXs1uK5oCeWbvW9iVzBKTaOYOCmWZVcxx4Nj6YvcHEKHvg0TlxYmOZ/bt83YlENJeSrzUrcJmkuBEz+MeaAYAlzjREDEinEpza7IXSOXe6UBFerC7sBOmgmz3M/lEnW4dzuCbLX5iUuU1Rr6/OJ6xoIkh6TIqj3BENdo9vSQsm106XuDgkyEeRWah3Fsxtzo8SBSq9SrUUCmyyugNOYi9KxhKr9QpuOqVB68P23p4uExaTpLsFZID7ooC5Ja9O2HvTqTCwrCFYETNE0QsENoO4ZuTtEo0UUY7PTsZuAQKAu1Cn2bHjqKc4I/UIRRUvTyk05i+rmI3zslVilMt50URcrybarcu0aImSMugMCUBs817mzGIzO/8DMHY+pKHDjHpS2M7bb7qGCwRbskUUdEG/uAFhjTYQUEiKyypl448OgUU1MxZsPvLq3ANYZmk22/kcezF0z2QDijKFby14lmCEPoqwn5FWpgUUUG5kfDBWtqrDOsfkErqmRwgwxD2/TCQbP0Tg9yAjdRynF/SqLjKS+qTCfgoqFPj3y6NsTkvmnQ5HhbB5cX0XiZHCNgoCJlrX91O+bCFIiVeIjFJNRKGbntBaA2DPw2I="};
+const unb64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+async function openGoalBox(pin) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: unb64(GOAL_BOX.s), iterations: 600000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(GOAL_BOX.i) }, key, unb64(GOAL_BOX.d));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+function goalLockHtml() {
+  return `<section class="card stack" style="gap:10px;text-align:center"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="align-self:center" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><label class="label" for="goal-pin">${T('4-stelliger Code', '4-digit code')}</label>
+    <input id="goal-pin" class="goalin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" style="width:100%;text-align:center;font-size:24px;letter-spacing:8px">
+    <button class="btn primary block" data-a="unlockGoals">${T('Freischalten', 'Unlock')}</button></section>`;
 }
 function monthTableHtml() {
   const t = todayK(), [ty, tm] = ymd(t), first = new Date(Date.UTC(ty, tm - 1 + (ui.tableOff || 0), 1));
@@ -4120,6 +4111,15 @@ const actions = {
     const cur = scoreVal(k, id), v = cur == null ? 1 : cur >= 5 ? null : Math.floor(cur) + 1;
     setScore(k, id, v); commit(); haptic(v == null ? 'light' : 'medium');
   },
+  unlockGoals: async () => {
+    const box = document.getElementById('goal-pin'), pin = box ? box.value.trim() : '';
+    let goals; try { goals = normGoals(await openGoalBox(pin)); } catch (e) { toast(T('Falscher Code', 'Wrong code')); return; }
+    if (!goals) return;
+    const old = S.meta.goals;
+    if (old) { goals.values = { ...goals.values, ...old.values }; goals.done = { ...goals.done, ...old.done }; }
+    S.meta.goals = goals; touchMeta(); commit();
+    ui.goalsOpen = true; render();
+  },
   habitMonth: el => { const v = Number(el.dataset.v); ui.tableOff = v ? (ui.tableOff || 0) + v : 0; render(); },
   showGoalImport: () => { ui.goalReplace = true; render(); },
   toggleGoal: el => { const d = S.meta.goals.done, id = el.dataset.id; if (d[id]) delete d[id]; else d[id] = 1; touchMeta(); commit(); },
@@ -4136,7 +4136,7 @@ const actions = {
     S.meta.onboarded = true;
     if (!S.meta.attrs.length) S.meta.attrs = DEFAULT_ATTRS_L().map(([n, c]) => ({ id: 'a' + uid(), name: n, color: c }));
     touchMeta(); ui.view = 'habits'; ui.stack = [];
-    commit(); runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed(); runGoalSeed();
+    commit(); runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed();
   },
 
   newHabit: () => {
