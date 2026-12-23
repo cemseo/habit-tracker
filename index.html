@@ -1106,7 +1106,7 @@ async function initCloud() {
     console.warn('Sync nicht verfügbar', e);
     if (cloud.backend) cloud.status = 'error';
   } finally {
-    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); } catch (e) { console.warn(e); }
+    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed(); } catch (e) { console.warn(e); }
     cloud.ready = true;
     safeRender();
   }
@@ -1142,7 +1142,7 @@ function initFirebase() {
     try { await live.ready; await pull(); } catch (e) { console.warn('Laden fehlgeschlagen', e); cloud.status = 'error'; }
     live.waiting = false;
     try { startSocial(fs, user.uid); } catch (e) { console.warn('Freunde/Projekte nicht verfügbar', e); }
-    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); } catch (e) { console.warn(e); }
+    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed(); } catch (e) { console.warn(e); }
     finally {
       cloud.ready = true;
       if (S.meta.onboarded && ui.view === 'onboarding') ui.view = 'habits';
@@ -3496,7 +3496,6 @@ const GOAL_HABITS = [
   ['Schule', 'Für den Schnitt', 'graduation-cap', '#EAB308', 5, /schule|gelernt|lernen/i],
   ['Gitarre', 'Mo–Sa 15 Min, So Unterricht', 'guitar', '#A855F7', 0, /gitarre|guitar/i],
 ];
-const notName = n => (/^(kein|nicht|ohne)\b/i.test(n) ? n : 'Kein ' + n).slice(0, 60);
 // one-time switch to the month table: names say what a tap confirms; "quit" habits become "Kein …" habits
 // (the old one is archived, because its log meant the opposite: slips)
 function runTableSeed() {
@@ -3507,7 +3506,7 @@ function runTableSeed() {
   for (const h of habitList()) {
     if (h.type === 'quit') {
       const id = 'h' + uid();
-      S.habits[id] = normHabit({ _t: Date.now(), id, name: notName(h.name), desc: 'Antippen = nicht gemacht', icon: h.icon, color: h.color, type: 'build', start: t, createdAt: t }, id);
+      S.habits[id] = normHabit({ _t: Date.now(), id, name: h.name, desc: '', icon: h.icon, color: h.color, type: 'build', start: t, createdAt: t }, id);
       S.meta.habitIds.push(id);
       h.archived = true; touchHabit(h.id); touchHabit(id);
     }
@@ -3536,6 +3535,18 @@ function runNameSeed() {
   const change = { 'Kalorien': { name: 'Nutrition' }, 'Business': { name: 'Nutriwerk', color: '#38BDF8' }, 'Schule': { color: '#EAB308' } };
   for (const h of habitList()) if (change[h.name]) { Object.assign(h, change[h.name]); touchHabit(h.id); }
   S.meta.seeds.names2 = '1';
+  touchMeta(); commit();
+}
+// one-time: no "Kein" in front of habit names
+function runPlainSeed() {
+  if (!S.meta.onboarded || !schoolOn() || window.__NO_SEEDS || cloud.status === 'error') return;
+  S.meta.seeds = S.meta.seeds || {};
+  if (S.meta.seeds.plain1) return;
+  for (const h of habitList()) {
+    const name = h.name.replace(/^kein(e|en)?\s+/i, '');
+    if (name && name !== h.name) { h.name = name; if (h.desc === 'Antippen = nicht gemacht') h.desc = ''; touchHabit(h.id); }
+  }
+  S.meta.seeds.plain1 = '1';
   touchMeta(); commit();
 }
 function monthTableHtml() {
@@ -4098,7 +4109,7 @@ const actions = {
     S.meta.onboarded = true;
     if (!S.meta.attrs.length) S.meta.attrs = DEFAULT_ATTRS_L().map(([n, c]) => ({ id: 'a' + uid(), name: n, color: c }));
     touchMeta(); ui.view = 'habits'; ui.stack = [];
-    commit(); runSeeds(); runTableSeed(); runShortSeed(); runNameSeed();
+    commit(); runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); runPlainSeed();
   },
 
   newHabit: () => {
@@ -4136,7 +4147,7 @@ const actions = {
     const t = todayK();
     let start = isKey(e.start) ? e.start : t;
     if (start > t) start = t;
-    if (!e.id && e.type === 'quit' && schoolOn()) { e.type = 'build'; return actions.saveHabit(Object.assign(e, { name: notName(name) })); }
+    if (!e.id && e.type === 'quit' && schoolOn()) e.type = 'build';
     if (e.id) {
       const h = S.habits[e.id]; if (!h) return;
       Object.assign(h, { name, desc: e.desc.trim(), icon: e.icon, color: e.color });
