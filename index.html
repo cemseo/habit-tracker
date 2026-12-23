@@ -1106,7 +1106,7 @@ async function initCloud() {
     console.warn('Sync nicht verfügbar', e);
     if (cloud.backend) cloud.status = 'error';
   } finally {
-    try { runSeeds(); runTableSeed(); runShortSeed(); } catch (e) { console.warn(e); }
+    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); } catch (e) { console.warn(e); }
     cloud.ready = true;
     safeRender();
   }
@@ -1142,7 +1142,7 @@ function initFirebase() {
     try { await live.ready; await pull(); } catch (e) { console.warn('Laden fehlgeschlagen', e); cloud.status = 'error'; }
     live.waiting = false;
     try { startSocial(fs, user.uid); } catch (e) { console.warn('Freunde/Projekte nicht verfügbar', e); }
-    try { runSeeds(); runTableSeed(); runShortSeed(); } catch (e) { console.warn(e); }
+    try { runSeeds(); runTableSeed(); runShortSeed(); runNameSeed(); } catch (e) { console.warn(e); }
     finally {
       cloud.ready = true;
       if (S.meta.onboarded && ui.view === 'onboarding') ui.view = 'habits';
@@ -2191,6 +2191,7 @@ function applyGoalCode(data) {
   const t = todayK();
   for (const x of data.habits || []) {
     const words = (x.match || []).map(w => String(w).toLowerCase());
+    if (words.includes('kcal')) words.push('nutrition');
     let h = buildHabits().find(o => o.name.toLowerCase() === String(x.name).toLowerCase())
       || buildHabits().find(o => words.some(w => o.name.toLowerCase().includes(w)));
     if (h) {
@@ -3487,12 +3488,12 @@ function sleepHabit() {
 const GOAL_HABITS = [
   ['Gym', '6× pro Woche', 'dumbbell', '#22C55E', 6, /gym|fitness|kraft|^training$/i],
   ['Kampfsport', 'Dranbleiben, viel kämpfen', 'swords', '#EF4444', 6, /kampf|kickbox|mma/i],
-  ['Kalorien', 'Lean-Bulk', 'utensils', '#F97316', 0, /kcal|kalorien|ernähr/i],
+  ['Nutrition', 'Lean-Bulk', 'utensils', '#F97316', 0, /kcal|kalorien|ernähr|nutrition/i],
   ['Schlaf', 'Wochenende höchstens bis 6:30', 'bed', '#6366F1', 0, /schlaf|sleep/i],
   ['Dehnen', 'Sa 30–60 Min, So 1 Std, 2× unter der Woche', 'stretch-horizontal', '#06B6D4', 4, /dehn|stretch/i],
-  ['Business', 'Nutriwerk voranbringen', 'briefcase', '#EAB308', 6, /business|nutriwerk/i],
+  ['Nutriwerk', 'Nutriwerk voranbringen', 'briefcase', '#38BDF8', 6, /business|nutriwerk/i],
   ['Podcast', '2 Folgen pro Woche plus Clips', 'mic', '#EC4899', 2, /podcast/i],
-  ['Schule', 'Für den Schnitt', 'graduation-cap', '#38BDF8', 5, /schule|gelernt|lernen/i],
+  ['Schule', 'Für den Schnitt', 'graduation-cap', '#EAB308', 5, /schule|gelernt|lernen/i],
   ['Gitarre', 'Mo–Sa 15 Min, So Unterricht', 'guitar', '#A855F7', 0, /gitarre|guitar/i],
 ];
 const notName = n => (/^(kein|nicht|ohne)\b/i.test(n) ? n : 'Kein ' + n).slice(0, 60);
@@ -3525,6 +3526,16 @@ function runShortSeed() {
     if (hit && h.name !== hit[1]) { h.name = hit[1]; touchHabit(h.id); }
   }
   S.meta.seeds.short1 = '1';
+  touchMeta(); commit();
+}
+// one-time: Cem's own wording and colours
+function runNameSeed() {
+  if (!S.meta.onboarded || !schoolOn() || window.__NO_SEEDS || cloud.status === 'error') return;
+  S.meta.seeds = S.meta.seeds || {};
+  if (S.meta.seeds.names2) return;
+  const change = { 'Kalorien': { name: 'Nutrition' }, 'Business': { name: 'Nutriwerk', color: '#38BDF8' }, 'Schule': { color: '#EAB308' } };
+  for (const h of habitList()) if (change[h.name]) { Object.assign(h, change[h.name]); touchHabit(h.id); }
+  S.meta.seeds.names2 = '1';
   touchMeta(); commit();
 }
 function monthTableHtml() {
@@ -4087,7 +4098,7 @@ const actions = {
     S.meta.onboarded = true;
     if (!S.meta.attrs.length) S.meta.attrs = DEFAULT_ATTRS_L().map(([n, c]) => ({ id: 'a' + uid(), name: n, color: c }));
     touchMeta(); ui.view = 'habits'; ui.stack = [];
-    commit(); runSeeds(); runTableSeed(); runShortSeed();
+    commit(); runSeeds(); runTableSeed(); runShortSeed(); runNameSeed();
   },
 
   newHabit: () => {
