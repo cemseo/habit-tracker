@@ -393,6 +393,26 @@ table.st tr.today td:first-child button { color: var(--text); font-weight: 700; 
 table.st tr.future td { opacity: 0.35; }
 table.st tfoot td { font-weight: 700; height: 44px; border-bottom: none; }
 table.st tfoot tr:first-child td { border-top: 1px solid var(--line); }
+table.gt { font-size: 13px; }
+table.gt th[scope="row"] { font-weight: 600; max-width: 112px; white-space: normal; padding: 4px 6px 4px 10px; line-height: 1.25; }
+table.gt th[scope="row"] .dot { display: inline-block; margin-right: 5px; }
+table.gt thead th { padding: 0 2px; line-height: 1.2; }
+table.gt .gsum { font-weight: 700; padding: 0 8px; }
+table.gt .gsum.hit { color: var(--good); }
+.gcell { width: 30px; height: 36px; margin: 2px 1px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.gcell.td { border-color: var(--muted); }
+.gcell.on { background: var(--c); border-color: var(--c); }
+.gcell:disabled { opacity: .3; }
+.goal { display: block; width: 100%; text-align: left; }
+.gchk { display: flex; gap: 10px; align-items: flex-start; background: none; border: 0; color: inherit; font: inherit; padding: 4px 0; }
+.gbox { flex: none; width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--faint); display: inline-flex; align-items: center; justify-content: center; }
+.gchk[aria-pressed="true"] .gbox { background: var(--good); border-color: var(--good); color: var(--on-accent); }
+.gnum { display: flex; align-items: center; gap: 8px; margin: 6px 0; color: var(--muted); font-size: 14px; }
+.goalin { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 16px; }
+.gnum .goalin { width: 104px; }
+.gbar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.gbar i { display: block; height: 100%; background: var(--good); }
+.gyear { margin: 8px 0 0; padding-left: 18px; line-height: 1.5; }
 table.st tfoot td:first-child { padding: 0 12px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
 .rowbtn { border: none; background: transparent; height: 40px; padding: 0 12px; width: 100%; text-align: left; color: var(--muted); font-size: 13px; }
 .thname { display: inline-flex; align-items: center; gap: 5px; max-width: 90px; }
@@ -918,7 +938,7 @@ const dayNum = (d, m) => (LANG === 'de' ? `${d}.${m}.` : `${m}/${d}`);
 
 // ---------- state ----------
 function blank() {
-  return { v: 1, meta: { _t: 0, resetAt: 0, name: '', onboarded: false, theme: 'system', layout: 'list', lang: '', haptics: true, habitIds: [], attrs: [], todoCats: defaultCats(), seeds: {}, school: null }, habits: {}, scores: {}, todos: {}, plan: {}, planRep: { _t: 0, blocks: {} } };
+  return { v: 1, meta: { _t: 0, resetAt: 0, name: '', onboarded: false, theme: 'system', layout: 'list', lang: '', haptics: true, habitIds: [], attrs: [], todoCats: defaultCats(), seeds: {}, school: null, goals: null }, habits: {}, scores: {}, todos: {}, plan: {}, planRep: { _t: 0, blocks: {} } };
 }
 
 // To-do categories: the four defaults keep an empty name and show a translated one
@@ -962,6 +982,7 @@ function normHabit(h, id) {
     start, createdAt: created,
     archived: !!h.archived,
     pinned: !!h.pinned,
+    week: Math.min(7, Math.max(0, Math.round(Number(h.week) || 0))), // target days per week, 0 = daily
     log,
   };
 }
@@ -978,6 +999,7 @@ function normalize(r) {
   s.meta.layout = ['list', 'swipe', 'compact'].includes(m.layout) ? m.layout : 'list';
   s.meta.lang = ['en', 'de'].includes(m.lang) ? m.lang : '';
   s.meta.haptics = m.haptics !== false;
+  s.meta.goals = normGoals(m.goals);
   s.meta.school = m.school === true ? true : m.school === false ? false : null;
   if (m.seeds && typeof m.seeds === 'object') for (const k in m.seeds) if (m.seeds[k]) s.meta.seeds[k] = String(m.seeds[k]).slice(0, 40);
   s.meta.attrs = Array.isArray(m.attrs) ? m.attrs.filter(a => a && a.id && a.name).map(a => ({
@@ -1546,7 +1568,7 @@ function habitCard(h) {
   const chk = quit
     ? `<button class="chk ${slipToday ? 'slip' : ''}" data-a="toggleToday" data-id="${h.id}" aria-pressed="${slipToday}" aria-label="${slipToday ? T('Rückfall heute zurücknehmen', 'Undo today\'s slip') : T('Rückfall heute eintragen', 'Log a slip today')}: ${esc(h.name)}">${icon('x', 22, 3)}</button>`
     : `<button class="chk ${doneToday ? 'on' : ''}" data-a="toggleToday" data-id="${h.id}" aria-pressed="${doneToday}" aria-label="${esc(h.name)}: ${doneToday ? T('heute nicht erledigt', 'mark not done today') : T('heute erledigt', 'mark done today')}">${icon('check', 22, 3)}</button>`;
-  const sub = h.desc || (quit ? T('Zählt automatisch · tippe nur bei Rückfall', 'Counts automatically · tap only if you slip') : T('Täglich', 'Daily'));
+  const sub = h.desc || (quit ? T('Zählt automatisch · tippe nur bei Rückfall', 'Counts automatically · tap only if you slip') : h.week && h.week < 7 ? T(`${h.week}× pro Woche`, `${h.week}× a week`) : T('Täglich', 'Daily'));
   // heatmap: 26 weeks, newest on the right; narrow screens clip the oldest weeks
   const W = 26, thisMon = addD(t, -wday(t)), startMon = addD(thisMon, -(W - 1) * 7);
   let heat = '';
@@ -1682,7 +1704,7 @@ function viewHabits() {
       <button class="btn primary" data-a="newHabit">${icon('plus', 18, 2.5)} ${T('Eigene Gewohnheit', 'Custom habit')}</button>
     </div>`;
   } else {
-    const ok = list.filter(h => hOk(h, t, t)).length;
+    const due = dueToday(list), ok = due.filter(h => hOk(h, t, t)).length;
     const layout = S.meta.layout || 'list';
     let content;
     if (layout === 'swipe') {
@@ -1694,9 +1716,9 @@ function viewHabits() {
     } else {
       content = list.map(habitCard).join('');
     }
-    body = `<div class="daybar" aria-label="${T(`${ok} von ${list.length} heute geschafft`, `${ok} of ${list.length} done today`)}">
-        <div class="track"><div class="fill${ok === list.length ? ' full' : ''}" data-w="${Math.round(ok / list.length * 100)}"></div></div>
-        <span class="num">${T(`${ok} von ${list.length} heute geschafft`, `${ok} of ${list.length} done today`)}</span>
+    body = `<div class="daybar" aria-label="${T(`${ok} von ${due.length} heute geschafft`, `${ok} of ${due.length} done today`)}">
+        <div class="track"><div class="fill${ok === due.length ? ' full' : ''}" data-w="${due.length ? Math.round(ok / due.length * 100) : 100}"></div></div>
+        <span class="num">${T(`${ok} von ${due.length} heute geschafft`, `${ok} of ${due.length} done today`)}</span>
       </div>
       ${seg('layout', layout, [['list', `${icon('layout-list', 16)}${T('Liste', 'List')}`], ['swipe', `${icon('gallery-horizontal-end', 16)}${T('Wischen', 'Swipe')}`], ['compact', `${icon('rows-3', 16)}${T('Kompakt', 'Compact')}`]], `aria-label="${T('Ansicht', 'View')}"`)}
       ${content}
@@ -2152,6 +2174,100 @@ function viewScore() {
   </main>`;
 }
 
+// ---------- domain: goals (entered once via a goal code, never part of this file) ----------
+function normGoals(g) {
+  if (!g || typeof g !== 'object' || !Array.isArray(g.periods)) return null;
+  const txt = (x, n) => String(x || '').slice(0, n);
+  const periods = g.periods.filter(p => p && /^\d{4}-\d{2}-\d{2}$/.test(p.end)).map(p => ({
+    end: p.end,
+    items: (Array.isArray(p.items) ? p.items : []).filter(i => i && i.id && i.text).map(i => ({
+      id: txt(i.id, 30), text: txt(i.text, 160), key: txt(i.key, 20), target: Math.max(0, Number(i.target) || 0), unit: txt(i.unit, 12),
+    })),
+  })).sort((a, b) => (a.end < b.end ? -1 : 1));
+  if (!periods.length) return null;
+  const values = {}, done = {};
+  for (const k in g.values || {}) { const v = Number(g.values[k]); if (v > 0) values[txt(k, 20)] = v; }
+  for (const k in g.done || {}) if (g.done[k]) done[txt(k, 30)] = 1;
+  return { periods, always: (Array.isArray(g.always) ? g.always : []).map(x => txt(x, 200)).filter(Boolean), values, done };
+}
+function goalPeriod() { const g = S.meta.goals; return g && (g.periods.find(p => p.end >= todayK()) || g.periods[g.periods.length - 1]); }
+function weekCount(h, ws) { let n = 0; for (let i = 0; i < 7; i++) if (hOk(h, addD(ws, i), todayK())) n++; return n; }
+// habits that count for today: weekly ones drop out once the week's target is reached
+function dueToday(list) { const t = todayK(); return list.filter(h => !h.week || h.log[t] || weekCount(h, weekStart(t)) < h.week); }
+function parseGoalCode(raw) {
+  const b = String(raw || '').replace(/\s+/g, '').replace(/^ZIELE1:/, '');
+  const bin = atob(b);
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+}
+function applyGoalCode(data) {
+  const goals = normGoals(data);
+  if (!goals) throw new Error('bad');
+  const old = S.meta.goals;
+  if (old) { goals.values = { ...goals.values, ...old.values }; goals.done = { ...goals.done, ...old.done }; }
+  const t = todayK();
+  for (const x of data.habits || []) {
+    const words = (x.match || []).map(w => String(w).toLowerCase());
+    let h = buildHabits().find(o => o.name.toLowerCase() === String(x.name).toLowerCase())
+      || buildHabits().find(o => words.some(w => o.name.toLowerCase().includes(w)));
+    if (h) {
+      if (h.name === '7 Stunden Schlaf') h.name = x.name;
+      Object.assign(h, { desc: String(x.desc || h.desc).slice(0, 80), week: normHabit({ week: x.week }, 'x').week });
+    } else {
+      const id = 'h' + uid();
+      h = S.habits[id] = normHabit({ ...x, _t: Date.now(), id, type: 'build', start: t, createdAt: t }, id);
+      S.meta.habitIds.push(id);
+    }
+    touchHabit(h.id);
+  }
+  S.meta.goals = goals;
+  touchMeta();
+}
+const goalDate = k => { const [y, m, d] = ymd(k); return `${d}. ${MON[m - 1]} ${y}`; };
+function goalImportHtml() {
+  return `<section class="card stack" style="gap:10px"><label class="label" for="goal-code">${T('Ziel-Code einfügen', 'Paste goal code')}</label>
+    <textarea id="goal-code" rows="4" class="goalin" style="width:100%;resize:vertical" placeholder="ZIELE1:…" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+    <button class="btn primary block" data-a="importGoals">${T('Ziele übernehmen', 'Apply goals')}</button></section>`;
+}
+function weekTableHtml() {
+  const t = todayK(), ws = addD(weekStart(t), 7 * (ui.goalWeek || 0));
+  const days = [0, 1, 2, 3, 4, 5, 6].map(i => addD(ws, i));
+  const list = buildHabits();
+  const rows = list.map(h => {
+    const n = weekCount(h, ws), target = h.week || 7;
+    const cells = days.map(k => `<td><button class="gcell${h.log[k] ? ' on' : ''}${k === t ? ' td' : ''}" data-a="toggleDay" data-id="${h.id}" data-k="${k}" ${k > t ? 'disabled' : ''} aria-pressed="${!!h.log[k]}" aria-label="${esc(h.name)}, ${fmtShort(k)}">${h.log[k] ? icon('check', 16, 3) : ''}</button></td>`).join('');
+    return `<tr style="${cvars(h.color)}"><th scope="row"><i class="dot" style="--c:${h.color}"></i>${esc(h.name)}</th>${cells}<td class="gsum${n >= target ? ' hit' : ''}">${n}/${target}</td></tr>`;
+  }).join('');
+  return `<div class="card datenav">
+      <button class="ib ghost" data-a="goalWeek" data-v="-1" aria-label="${T('Vorherige Woche', 'Previous week')}">${icon('chevron-left')}</button>
+      <div class="mid"><b>${fmtShort(days[0])} – ${fmtShort(days[6])}</b><span>${ui.goalWeek ? T('Woche', 'Week') : T('Diese Woche', 'This week')}</span></div>
+      <button class="ib ghost" data-a="goalWeek" data-v="1" aria-label="${T('Nächste Woche', 'Next week')}" ${(ui.goalWeek || 0) >= 0 ? 'disabled' : ''}>${icon('chevron-right')}</button>
+    </div>
+    <div class="tablewrap"><table class="st gt">
+      <thead><tr><th scope="col">${T('Gewohnheit', 'Habit')}</th>${days.map(k => `<th scope="col">${WD[wday(k)]}<br>${ymd(k)[2]}</th>`).join('')}<th scope="col">Σ</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
+}
+function viewGoals() {
+  const g = S.meta.goals, p = goalPeriod();
+  let body;
+  if (!g) body = goalImportHtml() + weekTableHtml();
+  else {
+    const left = dnum(p.end) - dnum(todayK());
+    const items = p.items.map(i => {
+      if (i.key && i.target) {
+        const v = g.values[i.key] || 0, pct = Math.min(100, Math.round(v / i.target * 100));
+        return `<div class="goal"><div class="gtx">${esc(i.text)}</div><div class="gnum"><input class="goalin" inputmode="numeric" data-goal="${esc(i.key)}" value="${v || ''}" placeholder="0" aria-label="${T('Aktueller Stand', 'Current value')}: ${esc(i.text)}"><span>/ ${i.target.toLocaleString('de-DE')} ${esc(i.unit)} · ${pct}%</span></div><div class="gbar"><i style="width:${pct}%"></i></div></div>`;
+      }
+      const on = !!g.done[i.id];
+      return `<button class="goal gchk" data-a="toggleGoal" data-id="${esc(i.id)}" aria-pressed="${on}"><span class="gbox">${on ? icon('check', 14, 3) : ''}</span><span class="gtx">${esc(i.text)}</span></button>`;
+    }).join('');
+    body = `<section class="card stack" style="gap:14px"><div><span class="label">${T('Bis', 'Until')} ${goalDate(p.end)}</span><p class="hint" style="margin:2px 0 0">${left >= 0 ? T(`Noch ${left} Tage`, `${left} days left`) : T('Abgelaufen', 'Ended')}</p></div>${items}</section>
+      ${weekTableHtml()}
+      <section class="card"><span class="label">${T('Das ganze Jahr', 'All year')}</span><ul class="gyear">${g.always.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>
+      ${ui.goalReplace ? goalImportHtml() : `<button class="linkbtn" data-a="showGoalImport">${T('Neuen Ziel-Code einfügen', 'Paste a new goal code')}</button>`}`;
+  }
+  return header({ title: T('Ziele', 'Goals') }) + `<main class="stack">${body}</main>`;
+}
+
 // ---------- login (hosted app) ----------
 function authMsg(code) {
   const wrong = T('E-Mail oder Passwort stimmt nicht.', 'Email or password is incorrect.');
@@ -2458,6 +2574,7 @@ function drawerHtml() {
   <nav class="drawer" aria-label="${T('Hauptmenü', 'Main menu')}">
     <button class="prof" data-a="nav" data-v="profile" ${cur('profile')}>${myAvatar(52)}<div style="min-width:0"><b>${esc(nm)}</b><span>${T('Profil & Freunde', 'Profile & friends')}</span></div>${icon('chevron-right', 18)}</button>
     <button class="nav" data-a="nav" data-v="habits" ${cur('habits')}>${icon('list-checks', 22)}${T('Gewohnheiten', 'Habits')}</button>
+    <button class="nav" data-a="nav" data-v="goals" ${cur('goals')}>${icon('trophy', 22)}${T('Ziele', 'Goals')}</button>
     <button class="nav" data-a="nav" data-v="todos" ${cur('todos')}>${icon('square-check-big', 22)}${T('To-Dos', 'To-dos')}${nb ? `<span class="badge num" aria-label="${T(`${nb} offen`, `${nb} open`)}">${nb > 99 ? '99+' : nb}</span>` : ''}</button>
     <button class="nav" data-a="nav" data-v="plan" ${cur('plan')}>${icon('calendar-days', 22)}${T('Tagesplan', 'Day plan')}</button>
     <button class="nav" data-a="nav" data-v="projects" ${cur('projects') || (v === 'project' ? 'aria-current="page"' : '')}>${icon('users', 22)}${T('Projekte', 'Projects')}${socialUnread() ? `<span class="badge num" aria-label="${T('Ungelesene Nachrichten', 'Unread messages')}">${socialUnread() > 99 ? '99+' : socialUnread()}</span>` : ''}</button>
@@ -2510,6 +2627,7 @@ function render() {
     case 'icons': html = ui.edit ? viewIcons() : viewHabits(); break;
     case 'stats': html = viewStats(); break;
     case 'score': html = viewScore(); break;
+    case 'goals': html = viewGoals(); break;
     case 'settings': html = viewSettings(); break;
     case 'todos': html = viewTodos(); break;
     case 'plan': html = viewPlan(); break;
@@ -2592,7 +2710,7 @@ function render() {
   if (ui.view === 'plan') afterPlanRender(entering);
   if (lastView !== ui.view) {
     lastView = ui.view;
-    const titles = { onboarding: T('Willkommen', 'Welcome'), habits: T('Gewohnheiten', 'Habits'), detail: T('Gewohnheit', 'Habit'), edit: T('Bearbeiten', 'Edit'), icons: T('Icon wählen', 'Choose icon'), stats: T('Statistiken', 'Statistics'), score: T('Tages-Score', 'Daily score'), settings: T('Einstellungen', 'Settings'), todos: T('To-Dos', 'To-dos'), plan: T('Tagesplan', 'Day plan'), profile: T('Profil', 'Profile'), projects: T('Projekte', 'Projects'), project: T('Projekt', 'Project'), auth: T('Anmelden', 'Sign in') };
+    const titles = { onboarding: T('Willkommen', 'Welcome'), habits: T('Gewohnheiten', 'Habits'), detail: T('Gewohnheit', 'Habit'), edit: T('Bearbeiten', 'Edit'), icons: T('Icon wählen', 'Choose icon'), stats: T('Statistiken', 'Statistics'), score: T('Tages-Score', 'Daily score'), goals: T('Ziele', 'Goals'), settings: T('Einstellungen', 'Settings'), todos: T('To-Dos', 'To-dos'), plan: T('Tagesplan', 'Day plan'), profile: T('Profil', 'Profile'), projects: T('Projekte', 'Projects'), project: T('Projekt', 'Project'), auth: T('Anmelden', 'Sign in') };
     document.title = (titles[ui.view] || 'Habits') + ' · Habit Tracker';
   }
 }
@@ -2660,7 +2778,7 @@ function fx(selector, cls = 'fx-pop', ms = 700) {
   });
 }
 function celebrateIfAllDone(before) {
-  const t = todayK(), list = habitList();
+  const t = todayK(), list = dueToday(habitList());
   const ok = list.filter(h => hOk(h, t, t)).length;
   if (list.length > 1 && ok === list.length && before < list.length) {
     fx('.daybar .fill', 'fx-glow', 1400);
@@ -2668,7 +2786,7 @@ function celebrateIfAllDone(before) {
     toast(T('Alles geschafft heute. Stark!', 'All done for today. Nice work!'));
   }
 }
-const doneCount = () => { const t = todayK(); return habitList().filter(h => hOk(h, t, t)).length; };
+const doneCount = () => { const t = todayK(); return dueToday(habitList()).filter(h => hOk(h, t, t)).length; };
 
 // ---------- social: profile, friends, shared projects with chat (hosted app with Firebase only) ----------
 // Firestore layout (see firestore.rules):
@@ -3907,6 +4025,14 @@ const actions = {
     ui.attrEdit = null; ui.drawer = false; ui.habitMenu = null; ui.todoEdit = null; ui.catList = false; ui.catEdit = null; ui.projSheet = null; ui.planSheet = null; render();
   },
   nav: el => setTop(el.dataset.v),
+  goalWeek: el => { ui.goalWeek = Math.min(0, (ui.goalWeek || 0) + Number(el.dataset.v)); render(); },
+  showGoalImport: () => { ui.goalReplace = true; render(); },
+  toggleGoal: el => { const d = S.meta.goals.done, id = el.dataset.id; if (d[id]) delete d[id]; else d[id] = 1; touchMeta(); commit(); },
+  importGoals: () => {
+    const box = document.getElementById('goal-code');
+    let data; try { data = parseGoalCode(box && box.value); if (!normGoals(data)) throw new Error('bad'); } catch (e) { toast(T('Der Ziel-Code ist unvollständig. Kopier ihn komplett.', 'That goal code is incomplete.')); return; }
+    applyGoalCode(data); ui.goalReplace = false; commit(); toast(T('Ziele übernommen', 'Goals applied'));
+  },
 
   finishOnboarding: () => {
     const name = ui.onboardName.trim();
@@ -4557,6 +4683,11 @@ document.addEventListener('change', e => {
   if ((el.id === 'te-dur-h' || el.id === 'te-dur-m') && ui.todoEdit) readDur();
   if (el.id === 'te-time' && ui.todoEdit) { ui.todoEdit.time = /^\d{2}:\d{2}$/.test(el.value) ? el.value : ''; teTimeShown(); }
   if ((el.id === 'ps-s' || el.id === 'ps-e') && ui.planSheet) planTimeChange(el, true);
+  if (el.dataset && el.dataset.goal && S.meta.goals) {
+    const n = Number(el.value.replace(/\D/g, ''));
+    if (n > 0) S.meta.goals.values[el.dataset.goal] = n; else delete S.meta.goals.values[el.dataset.goal];
+    touchMeta(); commit();
+  }
   if (el.id === 'photo-file' && el.files && el.files[0]) { setPhoto(el.files[0]); el.value = ''; }
   if (el.id === 'set-name') {
     const v = el.value.trim();
