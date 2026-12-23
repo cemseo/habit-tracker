@@ -1512,7 +1512,7 @@ function toast(msg) {
 // ---------- shared view pieces ----------
 function header({ left = 'menu', title, sub = '', right = '' }) {
   const l = left === 'menu'
-    ? `<button class="ib menu" data-a="openDrawer" aria-label="${T('Menü öffnen', 'Open menu')}${todoBadge() || socialUnread() ? T(' – Neues', ' – something new') : ''}">${icon('menu')}${todoBadge() || socialUnread() ? '<i class="mdot" aria-hidden="true"></i>' : ''}</button>`
+    ? `<button class="ib menu" data-a="openDrawer" aria-label="${T('Menü öffnen', 'Open menu')}${socialUnread() ? T(' – Neues', ' – something new') : ''}">${icon('menu')}${socialUnread() ? '<i class="mdot" aria-hidden="true"></i>' : ''}</button>`
     : left === 'back'
       ? `<button class="ib" data-a="back" aria-label="${T('Zurück', 'Back')}">${icon('chevron-left')}</button>`
       : left === 'close'
@@ -2249,7 +2249,7 @@ function weekTableHtml() {
 function viewGoals() {
   const g = S.meta.goals, p = goalPeriod();
   let body;
-  if (!g) body = goalImportHtml() + weekTableHtml();
+  if (!g) body = weekTableHtml() + (ui.goalReplace ? goalImportHtml() : `<button class="linkbtn" data-a="showGoalImport">${T('Ziel-Code für die Zahlen einfügen', 'Paste a goal code')}</button>`);
   else {
     const left = dnum(p.end) - dnum(todayK());
     const items = p.items.map(i => {
@@ -2568,15 +2568,12 @@ async function exportIcs(x) {
 function drawerHtml() {
   const v = ui.view;
   const cur = name => (v === name || (name === 'habits' && ['detail', 'edit', 'icons'].includes(v))) ? 'aria-current="page"' : '';
-  const nb = todoBadge();
   const nm = S.meta.name || T('Du', 'You');
   return `<div class="scrim" data-a="closeOverlay"></div>
   <nav class="drawer" aria-label="${T('Hauptmenü', 'Main menu')}">
     <button class="prof" data-a="nav" data-v="profile" ${cur('profile')}>${myAvatar(52)}<div style="min-width:0"><b>${esc(nm)}</b><span>${T('Profil & Freunde', 'Profile & friends')}</span></div>${icon('chevron-right', 18)}</button>
     <button class="nav" data-a="nav" data-v="habits" ${cur('habits')}>${icon('list-checks', 22)}${T('Gewohnheiten', 'Habits')}</button>
     <button class="nav" data-a="nav" data-v="goals" ${cur('goals')}>${icon('trophy', 22)}${T('Ziele', 'Goals')}</button>
-    <button class="nav" data-a="nav" data-v="todos" ${cur('todos')}>${icon('square-check-big', 22)}${T('To-Dos', 'To-dos')}${nb ? `<span class="badge num" aria-label="${T(`${nb} offen`, `${nb} open`)}">${nb > 99 ? '99+' : nb}</span>` : ''}</button>
-    <button class="nav" data-a="nav" data-v="plan" ${cur('plan')}>${icon('calendar-days', 22)}${T('Tagesplan', 'Day plan')}</button>
     <button class="nav" data-a="nav" data-v="projects" ${cur('projects') || (v === 'project' ? 'aria-current="page"' : '')}>${icon('users', 22)}${T('Projekte', 'Projects')}${socialUnread() ? `<span class="badge num" aria-label="${T('Ungelesene Nachrichten', 'Unread messages')}">${socialUnread() > 99 ? '99+' : socialUnread()}</span>` : ''}</button>
     <button class="nav" data-a="nav" data-v="stats" ${cur('stats')}>${icon('chart-column', 22)}${T('Statistiken', 'Statistics')}</button>
     <button class="nav" data-a="nav" data-v="score" ${cur('score')}>${icon('star', 22)}${T('Tages-Score', 'Daily score')}</button>
@@ -2629,8 +2626,6 @@ function render() {
     case 'score': html = viewScore(); break;
     case 'goals': html = viewGoals(); break;
     case 'settings': html = viewSettings(); break;
-    case 'todos': html = viewTodos(); break;
-    case 'plan': html = viewPlan(); break;
     case 'profile': html = viewProfile(); break;
     case 'projects': html = viewProjects(); break;
     case 'project': html = social.projects[ui.projectId] ? viewProject() : (ui.view = 'projects', viewProjects()); break;
@@ -3513,21 +3508,40 @@ function sleepHabit() {
   if (h && !h.archived) return h;
   return buildHabits().find(x => /schlaf|sleep/i.test(x.name)) || null;
 }
-// one-time additions for Cem: the habit "7 Stunden Schlaf" (never re-created once it existed)
+// one-time setup for Cem: exactly the habits that serve his goals. Other build habits are archived
+// (history stays, Settings brings them back); quit habits are left alone.
+const GOAL_HABITS = [
+  ['Gym', '6× pro Woche', 'dumbbell', '#22C55E', 6, /gym|fitness|kraft|^training$/i],
+  ['Kampfsport', 'Dranbleiben, viel kämpfen', 'swords', '#EF4444', 6, /kampf|kickbox|mma/i],
+  ['Kalorien getroffen', 'Lean-Bulk', 'utensils', '#F97316', 0, /kcal|kalorien|ernähr/i],
+  ['Schlaf 21:30–5:30', 'Wochenende höchstens bis 6:30', 'bed', '#6366F1', 0, /schlaf|sleep/i],
+  ['Dehnen', 'Sa 30–60 Min, So 1 Std, 2× unter der Woche', 'stretch-horizontal', '#06B6D4', 4, /dehn|stretch/i],
+  ['Am Business gearbeitet', 'Nutriwerk voranbringen', 'briefcase', '#EAB308', 6, /business|nutriwerk/i],
+  ['Podcast-Folge', '2 Folgen pro Woche plus Clips', 'mic', '#EC4899', 2, /podcast/i],
+  ['Für die Schule gelernt', 'Für den Schnitt', 'graduation-cap', '#38BDF8', 5, /schule|gelernt|lernen/i],
+  ['Gitarre', 'Mo–Sa 15 Min, So Unterricht', 'guitar', '#A855F7', 0, /gitarre|guitar/i],
+];
 function runSeeds() {
   if (!S.meta.onboarded || !schoolOn() || window.__NO_SEEDS) return; // __NO_SEEDS: tests only
+  if (cloud.status === 'error') return; // without the remote habits this would create duplicates
   S.meta.seeds = S.meta.seeds || {};
-  if (S.meta.seeds.sleep7) return;
-  const existing = Object.values(S.habits).find(h => /schlaf|sleep/i.test(h.name));
-  let id = existing && existing.id;
-  if (!id) {
-    id = 'h' + uid();
-    const t = todayK();
-    S.habits[id] = normHabit({ _t: Date.now(), id, name: '7 Stunden Schlaf', desc: T('Vor Schultagen um 22 Uhr ins Bett', 'In bed by 10 pm before school days'), icon: 'bed', color: '#6366F1', type: 'build', start: t, createdAt: t }, id);
-    S.meta.habitIds.push(id);
-    touchHabit(id);
+  if (S.meta.seeds.goals1) return;
+  const t = todayK(), free = buildHabits(), ids = [];
+  for (const [name, desc, ico, color, week, match] of GOAL_HABITS) {
+    const at = free.findIndex(h => match.test(h.name.trim()));
+    let h = at < 0 ? null : free.splice(at, 1)[0];
+    if (h) Object.assign(h, { name, desc, icon: ico, color, week });
+    else {
+      const id = 'h' + uid();
+      h = S.habits[id] = normHabit({ _t: Date.now(), id, name, desc, icon: ico, color, week, type: 'build', start: t, createdAt: t }, id);
+    }
+    ids.push(h.id);
+    touchHabit(h.id);
   }
-  S.meta.seeds.sleep7 = id;
+  for (const h of free) { h.archived = true; touchHabit(h.id); }
+  S.meta.habitIds = [...ids, ...S.meta.habitIds.filter(id => !ids.includes(id))];
+  S.meta.seeds.goals1 = '1';
+  S.meta.seeds.sleep7 = ids[3];
   touchMeta(); commit();
 }
 function schoolBlocks(k) {
@@ -4041,7 +4055,7 @@ const actions = {
     S.meta.onboarded = true;
     if (!S.meta.attrs.length) S.meta.attrs = DEFAULT_ATTRS_L().map(([n, c]) => ({ id: 'a' + uid(), name: n, color: c }));
     touchMeta(); ui.view = 'habits'; ui.stack = [];
-    commit();
+    commit(); runSeeds();
   },
 
   newHabit: () => {
